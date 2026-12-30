@@ -1,0 +1,95 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RexMonster — Computer Agent</title>
+<style>
+*{box-sizing:border-box;margin:0;font-family:system-ui,sans-serif}
+body{background:#070d1a;color:#e8f4ff;min-height:100vh}
+header{display:flex;align-items:center;gap:12px;padding:14px 18px;background:#0b1626;border-bottom:1px solid #16324d}
+.logo{width:44px;height:44px;border-radius:12px;background:linear-gradient(135deg,#2ee6d6,#0077ff);display:grid;place-items:center;font-size:26px}
+h1{font-size:22px}h1 span{color:#2ee6d6}.sub{font-size:12px;color:#8fd8f2}
+main{max-width:980px;margin:auto;padding:16px;display:grid;gap:14px}
+.card{background:#0b1626;border:1px solid #16324d;border-radius:16px;padding:16px}
+#screen{width:100%;border-radius:12px;background:#000;aspect-ratio:16/9;object-fit:contain;cursor:crosshair;touch-action:none}
+.row{display:flex;gap:10px;flex-wrap:wrap}
+input,select{flex:1;min-width:140px;background:#0f2138;border:1px solid #1e5f86;color:#fff;border-radius:12px;padding:13px;font-size:16px}
+button{background:linear-gradient(90deg,#00cae0,#0077ff);border:0;color:#fff;font-weight:800;border-radius:12px;padding:13px 20px;font-size:16px;cursor:pointer}
+button.ghost{background:#0f2138;border:1px solid #1e5f86}
+#stop{background:linear-gradient(90deg,#ff3b3b,#c40000)}
+#log{font:13px ui-monospace,monospace;white-space:pre-wrap;max-height:220px;overflow:auto;color:#bfeaff}
+.chip{background:#0f2138;border:1px solid #1e5f86;border-radius:999px;padding:8px 14px;font-size:14px;cursor:pointer}
+h3{margin-bottom:10px;font-size:16px}.hint{font-size:13px;color:#8fd8f2;margin-top:8px;line-height:1.5}
+</style></head><body>
+<header><div class="logo">🦖</div><div><h1>Rex<span>Monster</span></h1>
+<div class="sub" id="status">Connecting…</div></div>
+<div style="flex:1"></div><button id="stop">⛔ STOP</button></header>
+<main>
+<section class="card"><h3>🖥️ Live screen <span class="hint">(tap/click screen = click there)</span></h3>
+<img id="screen" alt="screen preview"></section>
+
+<section class="card"><h3>🎙️ Tell RexMonster what to do</h3>
+<div class="row"><input id="cmd" placeholder="e.g. Open Chrome and search RexCode">
+<button id="mic" class="ghost">🎤</button><button id="go">▶ Do it</button></div>
+<div class="row" style="margin-top:10px">
+<span class="chip">Open Notepad and type Hello RexMonster</span>
+<span class="chip">Open Chrome</span><span class="chip">Take me to YouTube</span>
+<span class="chip">Press Ctrl+S</span></div>
+<p class="hint">Risky kaam (delete/send/pay) se pehle RexMonster permission maangega.</p></section>
+
+<section class="card"><h3>🕹️ Manual remote (no AI key needed)</h3>
+<div class="row"><input id="typeText" placeholder="Type on computer…">
+<button id="typeBtn" class="ghost">⌨️ Type</button>
+<button data-key="enter" class="ghost key">Enter</button>
+<button data-key="esc" class="ghost key">Esc</button>
+<button data-key="backspace" class="ghost key">⌫</button>
+<button id="scrollUp" class="ghost">⬆ Scroll</button>
+<button id="scrollDn" class="ghost">⬇ Scroll</button></div></section>
+
+<section class="card"><h3>🧠 AI brain (your own key)</h3>
+<div class="row"><select id="provider">
+<option value="">Manual only</option><option value="openai">OpenAI</option>
+<option value="claude">Claude</option><option value="gemini">Gemini</option></select>
+<input id="apikey" type="password" placeholder="API key">
+<input id="model" placeholder="Model (optional)">
+<button id="saveKey">Save</button></div>
+<p class="hint">Key sirf is computer par rehti hai, kahin upload nahi hoti. Vision model screen dekh ke click/type karta hai.</p></section>
+
+<section class="card"><h3>📜 Activity</h3><div id="log"></div></section>
+</main>
+<script>
+const token=new URLSearchParams(location.search).get('token')||'';
+const H={'Content-Type':'application/json','X-Token':token};
+const $=id=>document.getElementById(id);
+async function post(p,b){const r=await fetch(p,{method:'POST',headers:H,body:JSON.stringify(b)});return r.json();}
+async function refresh(){
+ try{const s=await(await fetch('/api/status')).json();
+  $('status').textContent=`${s.os} · ${s.gui?'control ready ✓':'installer chalao'} · ${s.provider||'manual mode'}${s.running?' · working…':''}`;
+  $('log').textContent=s.log.map(l=>l.t+'  '+l.msg).join('\n');
+  $('log').scrollTop=1e9;
+  const sc=await(await fetch('/api/screen?token='+token)).json();
+  if(sc.img)$('screen').src='data:image/jpeg;base64,'+sc.img;
+ }catch(e){$('status').textContent='Offline — RexMonster window open rakho';}
+}
+setInterval(refresh,2500);refresh();
+$('screen').onclick=async e=>{const r=e.target.getBoundingClientRect();
+ await post('/api/action',{type:'click',x:Math.round((e.clientX-r.left)/r.width*1000),y:Math.round((e.clientY-r.top)/r.height*1000)});refresh();};
+async function run(confirmed=false){
+ const command=$('cmd').value.trim();if(!command)return;
+ $('go').textContent='Working…';
+ const r=await post('/api/command',{command,confirmed});
+ $('go').textContent='▶ Do it';
+ if(r.need_confirm&&confirm('⚠ Ye risky lag raha hai. Pakka karu?\n'+command))return run(true);
+ if(r.error)alert(r.error);refresh();
+}
+$('go').onclick=()=>run();
+$('cmd').onkeydown=e=>{if(e.key==='Enter')run();};
+document.querySelectorAll('.chip').forEach(c=>c.onclick=()=>{$('cmd').value=c.textContent;run();});
+$('stop').onclick=()=>post('/api/stop',{});
+$('typeBtn').onclick=async()=>{await post('/api/action',{type:'type',text:$('typeText').value});$('typeText').value='';};
+document.querySelectorAll('.key').forEach(b=>b.onclick=()=>post('/api/action',{type:'press',key:b.dataset.key}));
+$('scrollUp').onclick=()=>post('/api/action',{type:'scroll',x:500,y:500,amount:6});
+$('scrollDn').onclick=()=>post('/api/action',{type:'scroll',x:500,y:500,amount:-6});
+$('saveKey').onclick=async()=>{await post('/api/settings',{provider:$('provider').value,key:$('apikey').value,model:$('model').value});alert('AI brain saved 🧠');refresh();};
+$('mic').onclick=()=>{const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+ if(!SR)return alert('Voice is browser me nahi hai — Chrome use karo');
+ const r=new SR();r.lang='en-IN';r.onresult=e=>{$('cmd').value=e.results[0][0].transcript;run();};r.start();};
+</script></body></html>
