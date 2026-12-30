@@ -15,7 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PORT = 8765
 TOKEN = secrets.token_hex(4)
-STATE = {"running": False, "stop": False, "log": [], "provider": "", "key": "", "model": ""}
+STATE = {"running": False, "stop": False, "log": [], "provider": "", "key": "", "model": "", "speed": 0.3, "teach": False, "instructions": "", "pointer": None}
 RISKY = re.compile(r"\b(delete|remove|send|pay|buy|purchase|shutdown|restart|format|uninstall|transfer|password)\b", re.I)
 
 try:
@@ -53,11 +53,16 @@ def do_action(a, sw, sh):
     if not HAS_GUI:
         raise RuntimeError("pyautogui not installed — run the installer first")
     t = a.get("type")
+    if t in ("click","double_click","right_click","move"):
+        STATE["pointer"] = {"x": a.get("x",500), "y": a.get("y",500), "label": a.get("label",""), "t": time.time()}
+    if STATE["teach"] and t in ("click","double_click","right_click","type","press","hotkey"):
+        log(f"🎓 Teach mode: would {t} here — {a.get('label','')}")
+        return
     x = int(a.get("x", 500) / 1000 * sw); y = int(a.get("y", 500) / 1000 * sh)
     if t == "click": pyautogui.click(x, y)
     elif t == "double_click": pyautogui.doubleClick(x, y)
     elif t == "right_click": pyautogui.rightClick(x, y)
-    elif t == "move": pyautogui.moveTo(x, y, duration=0.3)
+    elif t == "move": pyautogui.moveTo(x, y, duration=STATE["speed"])
     elif t == "type": pyautogui.typewrite(str(a.get("text", "")), interval=0.02)
     elif t == "press": pyautogui.press(str(a.get("key", "enter")).lower())
     elif t == "hotkey": pyautogui.hotkey(*[k.lower() for k in a.get("keys", [])])
@@ -78,11 +83,12 @@ Actions (x,y are 0-1000 relative to screen):
 {"type":"click","x":500,"y":500} {"type":"double_click",...} {"type":"right_click",...}
 {"type":"type","text":"hello"} {"type":"press","key":"enter"} {"type":"hotkey","keys":["ctrl","s"]}
 {"type":"scroll","x":500,"y":500,"amount":-5} {"type":"wait","seconds":1}
-{"type":"open","target":"notepad"} {"type":"move","x":..,"y":..}
+{"type":"open","target":"notepad"} {"type":"move","x":..,"y":..,"label":"why"} Add "label" to click/move actions explaining the target.
 Give at most 3 actions per reply. Set done=true when the command is complete.
 If you must delete/send/pay anything, set done=false and thought starting with CONFIRM:."""
 
 def ai_plan(command, img_b64):
+    command = (STATE["instructions"] + "\n" + command) if STATE["instructions"] else command
     """Ask the vision model for next actions. Returns dict."""
     provider, key, model = STATE["provider"], STATE["key"], STATE["model"]
     if provider == "openai":
@@ -165,7 +171,7 @@ class H(BaseHTTPRequestHandler):
             return self._json({"img": img, "w": w, "h": h})
         if self.path.startswith("/api/status"):
             return self._json({"os": platform.system(), "gui": HAS_GUI, "running": STATE["running"],
-                               "provider": STATE["provider"], "log": STATE["log"][-25:]})
+                               "provider": STATE["provider"], "teach": STATE["teach"], "pointer": STATE["pointer"], "log": STATE["log"][-25:]})
         body = UI.encode()
         self.send_response(200); self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
@@ -174,7 +180,7 @@ class H(BaseHTTPRequestHandler):
         data = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
         if self.path.startswith("/api/settings"):
             STATE["provider"] = data.get("provider", ""); STATE["key"] = data.get("key", "")
-            STATE["model"] = data.get("model", "")
+            STATE["model"] = data.get("model", ""); STATE["speed"] = float(data.get("speed", STATE["speed"])); STATE["teach"] = bool(data.get("teach", STATE["teach"])); STATE["instructions"] = data.get("instructions", STATE["instructions"])
             log(f"AI brain set: {STATE['provider'] or 'manual'}")
             return self._json({"ok": True})
         if self.path.startswith("/api/command"):
